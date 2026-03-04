@@ -1,0 +1,1417 @@
+openapi: 3.0.3
+info:
+  title: Marketplace API — Products
+  description: |
+    CRUD API для управления товарами маркетплейса с поддержкой ролевой модели доступа (RBAC).
+
+    **Роли в системе:**
+    * `USER` — Покупатель. Может просматривать товары и управлять своими заказами.
+    * `SELLER` — Продавец. Может управлять своими товарами и промокодами.
+    * `ADMIN` — Администратор. Имеет полный доступ ко всем ресурсам.
+  version: 1.0.0
+
+servers:
+  - url: http://localhost:8080/api/v1
+    description: Local development server
+
+tags:
+  - name: Products
+    description: Управление товарами
+  - name: Auth
+    description: Аутентификация и авторизация
+  - name: Orders
+    description: Управление заказами
+  - name: PromoCodes
+    description: Управление промокодами
+
+paths:
+  /auth/register:
+    post:
+      tags: [Auth]
+      summary: Регистрация пользователя
+      description: |
+        Позволяет создать нового пользователя. По умолчанию роль `USER`.
+      operationId: registerUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuthRegisterRequest'
+      responses:
+        '201':
+          description: Пользователь успешно зарегистрирован
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthRegisterResponse'
+        '400':
+          description: Ошибка валидации
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Пользователь уже существует
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Аутентификация, возвращает access + refresh token
+      description: |
+        Возвращает токены и роль пользователя.
+      operationId: loginUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuthLoginRequest'
+      responses:
+        '200':
+          description: Успешный вход
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthTokensResponse'
+        '400':
+          description: Ошибка валидации
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Неверные учетные данные
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /auth/refresh:
+    post:
+      tags: [Auth]
+      summary: Обновление access token по refresh token
+      operationId: refreshUserToken
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuthRefreshRequest'
+      responses:
+        '200':
+          description: Новый access token (или пара)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthTokensResponse'
+        '400':
+          description: Ошибка валидации
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Неверный или просроченный токен
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /products:
+    post:
+      tags: [Products]
+      summary: Создание товара
+      description: |
+        **Доступ:** `SELLER` (свои), `ADMIN` (любые).
+        `USER` — запрещено.
+      operationId: createProduct
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProductCreate'
+      responses:
+        '201':
+          description: Товар успешно создан
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductResponse'
+        '400':
+          description: Ошибка валидации
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Не авторизован
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Недостаточно прав (ACCESS_DENIED)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+    get:
+      tags: [Products]
+      summary: Список товаров с пагинацией и фильтрацией
+      description: |
+        **Доступ:** Любой пользователь.
+      operationId: getProducts
+      parameters:
+        - name: page
+          in: query
+          description: Номер страницы (начиная с 0)
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: size
+          in: query
+          description: Размер страницы
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: status
+          in: query
+          description: Фильтр по статусу товара
+          required: false
+          schema:
+            $ref: '#/components/schemas/ProductStatus'
+        - name: category
+          in: query
+          description: Фильтр по категории (точное совпадение)
+          required: false
+          schema:
+            type: string
+            maxLength: 100
+      responses:
+        '200':
+          description: Список товаров
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductPageResponse'
+        '400':
+          description: Некорректные параметры запроса
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /products/{id}:
+    get:
+      tags: [Products]
+      summary: Получение товара по ID
+      description: |
+        **Доступ:** Любой пользователь.
+      operationId: getProductById
+      parameters:
+        - $ref: '#/components/parameters/ProductId'
+      responses:
+        '200':
+          description: Товар найден
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductResponse'
+        '404':
+          description: Товар не найден
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+    put:
+      tags: [Products]
+      summary: Обновление товара
+      description: |
+        **Доступ:** `SELLER` (только свои), `ADMIN` (любые).
+        `USER` — запрещено.
+      operationId: updateProduct
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ProductId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProductUpdate'
+      responses:
+        '200':
+          description: Товар успешно обновлён
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductResponse'
+        '400':
+          description: Ошибка валидации
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Не авторизован
+        '403':
+          description: Недостаточно прав
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Товар не найден
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+    delete:
+      tags: [Products]
+      summary: Мягкое удаление товара (перевод в статус ARCHIVED)
+      description: |
+        **Доступ:** `SELLER` (только свои), `ADMIN` (любые).
+        `USER` — запрещено.
+      operationId: deleteProduct
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ProductId'
+      responses:
+        '204':
+          description: Товар успешно архивирован
+        '401':
+          description: Не авторизован
+        '403':
+          description: Недостаточно прав
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Товар не найден
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /orders:
+    post:
+      tags: [Orders]
+      summary: Создание заказа
+      description: |
+        **Доступ:** `USER`, `ADMIN`.
+        `SELLER` — запрещено.
+      operationId: createOrder
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrderCreate'
+      responses:
+        '201':
+          description: Заказ успешно создан
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderResponse'
+        '400':
+          description: Ошибка валидации
+        '401':
+          description: Не авторизован
+        '403':
+          description: Недостаточно прав
+
+  /orders/{id}:
+    get:
+      tags: [Orders]
+      summary: Получение заказа по ID
+      description: |
+        **Доступ:** `USER` (только свои), `ADMIN` (любые).
+      operationId: getOrderById
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Детали заказа
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderResponse'
+        '401':
+          description: Не авторизован
+        '403':
+          description: Недостаточно прав
+        '404':
+          description: Заказ не найден
+
+    put:
+      tags: [Orders]
+      summary: Обновление состава заказа
+      description: |
+        **Доступ:** `USER` (только свои), `ADMIN` (любые). Только в статусе `CREATED`.
+      operationId: updateOrder
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrderCreate'
+      responses:
+        '200':
+          description: Заказ обновлен
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderResponse'
+        '401':
+          description: Не авторизован
+        '403':
+          description: Недостаточно прав
+        '409':
+          description: Недопустимое состояние
+
+  /orders/{id}/cancel:
+    post:
+      tags: [Orders]
+      summary: Отмена заказа
+      description: |
+        **Доступ:** `USER` (только свои), `ADMIN` (любые). Только `CREATED` или `PAYMENT_PENDING`.
+      operationId: cancelOrder
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Заказ отменён
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderResponse'
+        '401':
+          description: Не авторизован
+        '403':
+          description: Недостаточно прав
+
+  /promo-codes:
+    post:
+      tags: [PromoCodes]
+      summary: Создание промокода
+      description: |
+        **Доступ:** `SELLER`, `ADMIN`.
+      operationId: createPromoCode
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PromoCodeCreate'
+      responses:
+        '201':
+          description: Промокод создан
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PromoCodeResponse'
+        '401':
+          description: Не авторизован
+        '403':
+          description: Недостаточно прав
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    ProductId:
+      name: id
+      in: path
+      required: true
+      description: |
+        Уникальный идентификатор товара (UUID)
+      schema:
+        type: string
+        format: uuid
+
+  schemas:
+    # ── Enums ──────────────────────────────────────────────
+
+    UserRole:
+      type: string
+      enum:
+        - USER
+        - SELLER
+        - ADMIN
+      description: |
+        Роль пользователя в системе
+
+    ProductStatus:
+      type: string
+      enum:
+        - ACTIVE
+        - INACTIVE
+        - ARCHIVED
+      description: |
+        Статус товара:
+        * ACTIVE — товар доступен для покупки
+        * INACTIVE — товар временно недоступен
+        * ARCHIVED — товар удалён (мягкое удаление)
+
+    # ── Auth Request/Response ──────────────────────────────
+
+    AuthRegisterRequest:
+      type: object
+      required:
+        - email
+        - password
+      properties:
+        email:
+          type: string
+          format: email
+          example: "user@example.com"
+        password:
+          type: string
+          description: |
+            Не менее 8 символов
+          minLength: 8
+          example: "strongpassword123"
+        role:
+          $ref: '#/components/schemas/UserRole'
+          default: USER
+          description: |
+            Роль (для тестов можно передавать явно)
+
+    AuthRegisterResponse:
+      type: object
+      required:
+        - id
+        - email
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+
+    AuthLoginRequest:
+      type: object
+      required:
+        - email
+        - password
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+
+    AuthTokensResponse:
+      type: object
+      required:
+        - access_token
+        - refresh_token
+      properties:
+        access_token:
+          type: string
+        refresh_token:
+          type: string
+
+    AuthRefreshRequest:
+      type: object
+      required:
+        - refresh_token
+      properties:
+        refresh_token:
+          type: string
+
+    # ── Request DTOs ───────────────────────────────────────
+
+    ProductCreate:
+      type: object
+      required:
+        - name
+        - price
+        - stock
+        - category
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: |
+            Название товара
+          example: "Беспроводные наушники"
+        description:
+          type: string
+          maxLength: 4000
+          nullable: true
+          description: |
+            Описание товара
+          example: "Наушники с активным шумоподавлением"
+        price:
+          type: number
+          format: double
+          minimum: 0.01
+          exclusiveMinimum: false
+          description: |
+            Цена товара (> 0)
+          example: 4999.99
+        stock:
+          type: integer
+          format: int32
+          minimum: 0
+          description: |
+            Остаток на складе (>= 0)
+          example: 150
+        category:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: |
+            Категория товара
+          example: "Электроника"
+
+    ProductUpdate:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: |
+            Название товара
+          example: "Беспроводные наушники v2"
+        description:
+          type: string
+          maxLength: 4000
+          nullable: true
+          description: |
+            Описание товара
+          example: "Обновлённое описание"
+        price:
+          type: number
+          format: double
+          minimum: 0.01
+          exclusiveMinimum: false
+          description: |
+            Цена товара (> 0)
+          example: 3999.99
+        stock:
+          type: integer
+          format: int32
+          minimum: 0
+          description: |
+            Остаток на складе (>= 0)
+          example: 200
+        category:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: |
+            Категория товара
+          example: "Электроника"
+
+    # ── Response DTOs ──────────────────────────────────────
+
+    ProductResponse:
+      type: object
+      required:
+        - id
+        - name
+        - price
+        - stock
+        - category
+        - status
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: |
+            Уникальный идентификатор товара
+          example: "550e8400-e29b-41d4-a716-446655440000"
+        name:
+          type: string
+          description: |
+            Название товара
+          example: "Беспроводные наушники"
+        description:
+          type: string
+          nullable: true
+          description: |
+            Описание товара
+          example: "Наушники с активным шумоподавлением"
+        price:
+          type: number
+          format: double
+          description: |
+            Цена товара
+          example: 4999.99
+        stock:
+          type: integer
+          format: int32
+          description: |
+            Остаток на складе
+          example: 150
+        category:
+          type: string
+          description: |
+            Категория товара
+          example: "Электроника"
+        status:
+          $ref: '#/components/schemas/ProductStatus'
+        seller_id:
+          type: string
+          format: uuid
+          description: |
+            ID продавца (владельца товара)
+          example: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+        created_at:
+          type: string
+          format: date-time
+          description: |
+            Дата и время создания
+          example: "2026-03-04T19:00:00Z"
+        updated_at:
+          type: string
+          format: date-time
+          description: |
+            Дата и время последнего обновления
+          example: "2026-03-04T19:30:00Z"
+
+    ProductPageResponse:
+      type: object
+      required:
+        - content
+        - total_elements
+        - page
+        - size
+      properties:
+        content:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProductResponse'
+          description: |
+            Список товаров на текущей странице
+        total_elements:
+          type: integer
+          format: int64
+          minimum: 0
+          description: |
+            Общее количество элементов
+          example: 42
+        page:
+          type: integer
+          format: int32
+          minimum: 0
+          description: |
+            Номер текущей страницы
+          example: 0
+        size:
+          type: integer
+          format: int32
+          minimum: 1
+          description: |
+            Размер страницы
+          example: 20
+
+    # ── Error ──────────────────────────────────────────────
+
+    ErrorCode:
+      type: string
+      enum:
+        - PRODUCT_NOT_FOUND
+        - PRODUCT_INACTIVE
+        - ORDER_NOT_FOUND
+        - ORDER_LIMIT_EXCEEDED
+        - ORDER_HAS_ACTIVE
+        - INVALID_STATE_TRANSITION
+        - INSUFFICIENT_STOCK
+        - PROMO_CODE_INVALID
+        - PROMO_CODE_MIN_AMOUNT
+        - ORDER_OWNERSHIP_VIOLATION
+        - ACCESS_DENIED
+        - VALIDATION_ERROR
+        - INTERNAL_ERROR
+      description: |
+        Каталог машиночитаемых кодов ошибок:
+        * PRODUCT_NOT_FOUND (404) — Товар не найден по ID
+        * PRODUCT_INACTIVE (409) — Попытка заказать неактивный товар
+        * ORDER_NOT_FOUND (404) — Заказ не найден по ID
+        * ORDER_LIMIT_EXCEEDED (429) — Превышен лимит частоты создания/обновления заказа
+        * ORDER_HAS_ACTIVE (409) — У пользователя уже есть активный заказ
+        * INVALID_STATE_TRANSITION (409) — Недопустимый переход состояния заказа
+        * INSUFFICIENT_STOCK (409) — Недостаточно товара на складе
+        * PROMO_CODE_INVALID (422) — Промокод не найден, истёк, исчерпан или неактивен
+        * PROMO_CODE_MIN_AMOUNT (422) — Сумма заказа ниже минимальной для промокода
+        * ORDER_OWNERSHIP_VIOLATION (403) — Заказ принадлежит другому пользователю
+        * ACCESS_DENIED (403) — Недостаточно прав для выполнения операции
+        * VALIDATION_ERROR (400) — Ошибка валидации входных данных
+        * INTERNAL_ERROR (500) — Внутренняя ошибка сервера
+
+    ErrorResponse:
+      type: object
+      required:
+        - error_code
+        - message
+      properties:
+        error_code:
+          $ref: '#/components/schemas/ErrorCode'
+        message:
+          type: string
+          description: |
+            Человекочитаемое описание ошибки
+          example: "Товар не найден по ID"
+        details:
+          type: object
+          nullable: true
+          additionalProperties:
+            type: string
+          description: |
+            Дополнительные детали ошибки (поле - описание)
+          example:
+            id: "550e8400-e29b-41d4-a716-446655440000"
+
+    # ── Orders & PromoCodes ────────────────────────────────
+
+    OrderStatus:
+      type: string
+      enum:
+        - CREATED
+        - PAYMENT_PENDING
+        - PAID
+        - SHIPPED
+        - COMPLETED
+        - CANCELED
+      description: |
+        Строгая машина состояний заказа:
+        CREATED -> PAYMENT_PENDING -> PAID -> SHIPPED -> COMPLETED / CANCELED
+
+    OrderItemRequest:
+      type: object
+      required:
+        - product_id
+        - quantity
+      properties:
+        product_id:
+          type: string
+          format: uuid
+          description: |
+            ID товара
+        quantity:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 999
+          description: |
+            Количество товара в позиции (min=1, max=999)
+
+    OrderCreate:
+      type: object
+      required:
+        - items
+      properties:
+        promo_code:
+          type: string
+          pattern: "^[A-Z0-9_]{4,20}$"
+          nullable: true
+          description: |
+            Промокод (только заглавные буквы, цифры и _ от 4 до 20 символов)
+        items:
+          type: array
+          minItems: 1
+          maxItems: 50
+          description: |
+            Список позиций заказа (от 1 до 50)
+          items:
+            $ref: '#/components/schemas/OrderItemRequest'
+
+    OrderResponse:
+      type: object
+      required:
+        - id
+        - user_id
+        - status
+        - total_amount
+        - discount_amount
+        - final_amount
+        - items
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        status:
+          $ref: '#/components/schemas/OrderStatus'
+        promo_code:
+          type: string
+          nullable: true
+        total_amount:
+          type: number
+          format: double
+        discount_amount:
+          type: number
+          format: double
+        final_amount:
+          type: number
+          format: double
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/OrderItemResponse'
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    OrderItemResponse:
+      type: object
+      required:
+        - id
+        - product_id
+        - quantity
+        - price_at_purchase
+      properties:
+        id:
+          type: string
+          format: uuid
+        product_id:
+          type: string
+          format: uuid
+        quantity:
+          type: integer
+        price_at_purchase:
+          type: number
+          format: double
+          description: |
+            Зафиксированная цена на момент заказа
+
+    PromoCodeCreate:
+      type: object
+      required:
+        - code
+        - discount_percent
+        - min_order_amount
+        - usage_limit
+      properties:
+        code:
+          type: string
+          pattern: "^[A-Z0-9_]{4,20}$"
+        discount_percent:
+          type: number
+          format: double
+          minimum: 0.1
+          maximum: 100
+        min_order_amount:
+          type: number
+          format: double
+          minimum: 0
+        usage_limit:
+          type: integer
+          format: int32
+          minimum: 1
+        expires_at:
+          type: string
+          format: date-time
+          nullable: true
+
+    PromoCodeResponse:
+      type: object
+      required:
+        - id
+        - code
+        - discount_percent
+        - min_order_amount
+        - usage_limit
+        - usage_count
+        - is_active
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        code:
+          type: string
+        discount_percent:
+          type: number
+          format: double
+        min_order_amount:
+          type: number
+          format: double
+        usage_limit:
+          type: integer
+          format: int32
+        usage_count:
+          type: integer
+          format: int32
+        is_active:
+          type: boolean
+        expires_at:
+          type: string
+          format: date-time
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+
+    # ── Request DTOs ───────────────────────────────────────
+
+    ProductCreate:
+      type: object
+      required:
+        - name
+        - price
+        - stock
+        - category
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: Название товара
+          example: "Беспроводные наушники"
+        description:
+          type: string
+          maxLength: 4000
+          nullable: true
+          description: Описание товара
+          example: "Наушники с активным шумоподавлением"
+        price:
+          type: number
+          format: double
+          minimum: 0.01
+          exclusiveMinimum: false
+          description: Цена товара (> 0)
+          example: 4999.99
+        stock:
+          type: integer
+          format: int32
+          minimum: 0
+          description: Остаток на складе (>= 0)
+          example: 150
+        category:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: Категория товара
+          example: "Электроника"
+
+    ProductUpdate:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: Название товара
+          example: "Беспроводные наушники v2"
+        description:
+          type: string
+          maxLength: 4000
+          nullable: true
+          description: Описание товара
+          example: "Обновлённое описание"
+        price:
+          type: number
+          format: double
+          minimum: 0.01
+          exclusiveMinimum: false
+          description: Цена товара (> 0)
+          example: 3999.99
+        stock:
+          type: integer
+          format: int32
+          minimum: 0
+          description: Остаток на складе (>= 0)
+          example: 200
+        category:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: Категория товара
+          example: "Электроника"
+
+    # ── Response DTOs ──────────────────────────────────────
+
+    ProductResponse:
+      type: object
+      required:
+        - id
+        - name
+        - price
+        - stock
+        - category
+        - status
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Уникальный идентификатор товара
+          example: "550e8400-e29b-41d4-a716-446655440000"
+        name:
+          type: string
+          description: Название товара
+          example: "Беспроводные наушники"
+        description:
+          type: string
+          nullable: true
+          description: Описание товара
+          example: "Наушники с активным шумоподавлением"
+        price:
+          type: number
+          format: double
+          description: Цена товара
+          example: 4999.99
+        stock:
+          type: integer
+          format: int32
+          description: Остаток на складе
+          example: 150
+        category:
+          type: string
+          description: Категория товара
+          example: "Электроника"
+        status:
+          $ref: '#/components/schemas/ProductStatus'
+        seller_id:
+          type: string
+          format: uuid
+          description: ID продавца (владельца товара)
+          example: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+        created_at:
+          type: string
+          format: date-time
+          description: Дата и время создания
+          example: "2026-03-04T19:00:00Z"
+        updated_at:
+          type: string
+          format: date-time
+          description: Дата и время последнего обновления
+          example: "2026-03-04T19:30:00Z"
+
+    ProductPageResponse:
+      type: object
+      required:
+        - content
+        - total_elements
+        - page
+        - size
+      properties:
+        content:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProductResponse'
+          description: Список товаров на текущей странице
+        total_elements:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Общее количество элементов
+          example: 42
+        page:
+          type: integer
+          format: int32
+          minimum: 0
+          description: Номер текущей страницы
+          example: 0
+        size:
+          type: integer
+          format: int32
+          minimum: 1
+          description: Размер страницы
+          example: 20
+
+    # ── Error ──────────────────────────────────────────────
+
+    ErrorCode:
+      type: string
+      enum:
+        - PRODUCT_NOT_FOUND
+        - PRODUCT_INACTIVE
+        - ORDER_NOT_FOUND
+        - ORDER_LIMIT_EXCEEDED
+        - ORDER_HAS_ACTIVE
+        - INVALID_STATE_TRANSITION
+        - INSUFFICIENT_STOCK
+        - PROMO_CODE_INVALID
+        - PROMO_CODE_MIN_AMOUNT
+        - ORDER_OWNERSHIP_VIOLATION
+        - ACCESS_DENIED
+        - VALIDATION_ERROR
+        - INTERNAL_ERROR
+      description: |
+        Каталог машиночитаемых кодов ошибок:
+        * PRODUCT_NOT_FOUND (404) — Товар не найден по ID
+        * PRODUCT_INACTIVE (409) — Попытка заказать неактивный товар
+        * ORDER_NOT_FOUND (404) — Заказ не найден по ID
+        * ORDER_LIMIT_EXCEEDED (429) — Превышен лимит частоты создания/обновления заказа
+        * ORDER_HAS_ACTIVE (409) — У пользователя уже есть активный заказ
+        * INVALID_STATE_TRANSITION (409) — Недопустимый переход состояния заказа
+        * INSUFFICIENT_STOCK (409) — Недостаточно товара на складе
+        * PROMO_CODE_INVALID (422) — Промокод не найден, истёк, исчерпан или неактивен
+        * PROMO_CODE_MIN_AMOUNT (422) — Сумма заказа ниже минимальной для промокода
+        * ORDER_OWNERSHIP_VIOLATION (403) — Заказ принадлежит другому пользователю
+        * ACCESS_DENIED (403) — Недостаточно прав для выполнения операции
+        * VALIDATION_ERROR (400) — Ошибка валидации входных данных
+        * INTERNAL_ERROR (500) — Внутренняя ошибка сервера
+
+    ErrorResponse:
+      type: object
+      required:
+        - error_code
+        - message
+      properties:
+        error_code:
+          $ref: '#/components/schemas/ErrorCode'
+        message:
+          type: string
+          description: Человекочитаемое описание ошибки
+          example: "Товар не найден по ID"
+        details:
+          type: object
+          nullable: true
+          additionalProperties:
+            type: string
+          description: Дополнительные детали ошибки (поле - описание)
+          example:
+            id: "550e8400-e29b-41d4-a716-446655440000"
+
+    # ── Orders & PromoCodes ────────────────────────────────
+
+    OrderStatus:
+      type: string
+      enum:
+        - CREATED
+        - PAYMENT_PENDING
+        - PAID
+        - SHIPPED
+        - COMPLETED
+        - CANCELED
+      description: |
+        Строгая машина состояний заказа:
+        CREATED -> PAYMENT_PENDING -> PAID -> SHIPPED -> COMPLETED / CANCELED
+
+    OrderItemRequest:
+      type: object
+      required:
+        - product_id
+        - quantity
+      properties:
+        product_id:
+          type: string
+          format: uuid
+          description: ID товара
+        quantity:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 999
+          description: Количество товара в позиции (min=1, max=999)
+
+    OrderCreate:
+      type: object
+      required:
+        - items
+      properties:
+        promo_code:
+          type: string
+          pattern: "^[A-Z0-9_]{4,20}$"
+          nullable: true
+          description: Промокод (только заглавные буквы, цифры и _ от 4 до 20 символов)
+        items:
+          type: array
+          minItems: 1
+          maxItems: 50
+          description: Список позиций заказа (от 1 до 50)
+          items:
+            $ref: '#/components/schemas/OrderItemRequest'
+
+    OrderResponse:
+      type: object
+      required:
+        - id
+        - user_id
+        - status
+        - total_amount
+        - discount_amount
+        - final_amount
+        - items
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        status:
+          $ref: '#/components/schemas/OrderStatus'
+        promo_code:
+          type: string
+          nullable: true
+        total_amount:
+          type: number
+          format: double
+        discount_amount:
+          type: number
+          format: double
+        final_amount:
+          type: number
+          format: double
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/OrderItemResponse'
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    OrderItemResponse:
+      type: object
+      required:
+        - id
+        - product_id
+        - quantity
+        - price_at_purchase
+      properties:
+        id:
+          type: string
+          format: uuid
+        product_id:
+          type: string
+          format: uuid
+        quantity:
+          type: integer
+        price_at_purchase:
+          type: number
+          format: double
+          description: Зафиксированная цена на момент заказа
+
+    PromoCodeCreate:
+      type: object
+      required:
+        - code
+        - discount_percent
+        - min_order_amount
+        - usage_limit
+      properties:
+        code:
+          type: string
+          pattern: "^[A-Z0-9_]{4,20}$"
+        discount_percent:
+          type: number
+          format: double
+          minimum: 0.1
+          maximum: 100
+        min_order_amount:
+          type: number
+          format: double
+          minimum: 0
+        usage_limit:
+          type: integer
+          format: int32
+          minimum: 1
+        expires_at:
+          type: string
+          format: date-time
+          nullable: true
+
+    PromoCodeResponse:
+      type: object
+      required:
+        - id
+        - code
+        - discount_percent
+        - min_order_amount
+        - usage_limit
+        - usage_count
+        - is_active
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        code:
+          type: string
+        discount_percent:
+          type: number
+          format: double
+        min_order_amount:
+          type: number
+          format: double
+        usage_limit:
+          type: integer
+          format: int32
+        usage_count:
+          type: integer
+          format: int32
+        is_active:
+          type: boolean
+        expires_at:
+          type: string
+          format: date-time
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
